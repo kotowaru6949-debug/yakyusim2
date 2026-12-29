@@ -265,16 +265,21 @@ def _load_json(filename: str) -> List[Dict[str, Any]]:
         return _CACHE[filename]
     local_path = os.path.join(DATA_DIR, filename)
     if os.path.isfile(local_path):
-        with open(local_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        with open(local_path, "rb") as f:
+            raw_bytes = f.read()
     else:
         os.makedirs(DATA_DIR, exist_ok=True)
         url = REMOTE_BASE + filename
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        raw = urllib.request.urlopen(req, timeout=20).read().decode("utf-8")
-        with open(local_path, "w", encoding="utf-8") as f:
-            f.write(raw)
-        data = json.loads(raw)
+        raw_bytes = urllib.request.urlopen(req, timeout=20).read()
+        with open(local_path, "wb") as f:
+            f.write(raw_bytes)
+    try:
+        import orjson
+
+        data = orjson.loads(raw_bytes)
+    except Exception:
+        data = json.loads(raw_bytes.decode("utf-8"))
     _CACHE[filename] = data
     return data
 

@@ -74,7 +74,12 @@ class DashboardView(tk.Frame):
         self.lbl_next_card = tk.Label(self.card_box, text="", bg=BG_CARD, fg=ACCENT_BLUE, font=(font_family, 9, "bold"), anchor="w", justify="left", wraplength=520)
         self.lbl_next_card.pack(fill="x", pady=(6, 0))
 
+        self._last_card_wrap = -1
+
         def _sync_card_wrap(e: tk.Event) -> None:
+            if e.width <= 1 or abs(e.width - self._last_card_wrap) < 16:
+                return
+            self._last_card_wrap = e.width
             wl = max(240, e.width - 28)
             self.lbl_card_title.configure(wraplength=wl)
             self.lbl_card_sub.configure(wraplength=wl)
@@ -139,9 +144,17 @@ class DashboardView(tk.Frame):
         ttk.Button(ev_hdr, text="編成へ", command=lambda: self.on_nav("roster")).pack(side="right", padx=2)
         ttk.Button(ev_hdr, text="経営へ", command=lambda: self.on_nav("management")).pack(side="right", padx=2)
 
+        self._last_ev_wrap = -1
         self.lbl_goal = tk.Label(ev_box, text="", bg="#0e1729", fg=ACCENT_GOLD, font=(font_family, 8, "bold"), anchor="w", padx=8, pady=5, justify="left", wraplength=500)
         self.lbl_goal.pack(fill="x", pady=(0, 6))
-        ev_box.bind("<Configure>", lambda e: self.lbl_goal.configure(wraplength=max(240, e.width - 36)))
+
+        def _sync_ev_wrap(e: tk.Event) -> None:
+            if e.width <= 1 or abs(e.width - self._last_ev_wrap) < 16:
+                return
+            self._last_ev_wrap = e.width
+            self.lbl_goal.configure(wraplength=max(240, e.width - 36))
+
+        ev_box.bind("<Configure>", _sync_ev_wrap)
 
         self.ev_text = tk.Text(
             ev_box,

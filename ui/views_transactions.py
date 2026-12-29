@@ -454,7 +454,18 @@ class TransactionsView(tk.Frame):
                 )
                 rb.pack(fill="x", padx=4, pady=3)
                 sp_rbs.append(rb)
-            sp_scroll.inner.bind("<Configure>", lambda e: [rb.configure(wraplength=max(300, e.width - 50)) for rb in sp_rbs])
+            last_sp_w = [-1]
+
+            def _sync_sp_wrap(e: tk.Event) -> None:
+                if e.width <= 1 or abs(e.width - last_sp_w[0]) < 16:
+                    return
+                last_sp_w[0] = e.width
+                wl = max(300, e.width - 54)
+                for rb in sp_rbs:
+                    if rb.winfo_exists():
+                        rb.configure(wraplength=wl)
+
+            sp_scroll.canvas.bind("<Configure>", _sync_sp_wrap, add="+")
 
     def _do_retire(self) -> None:
         if not self._state:

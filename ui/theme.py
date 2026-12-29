@@ -205,6 +205,7 @@ class ScrollableFrame(tk.Frame):
 
     def __init__(self, parent: tk.Widget, bg: str = BG_PANEL) -> None:
         super().__init__(parent, bg=bg)
+        self._last_canvas_w = -1
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, borderwidth=0)
         self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.inner = tk.Frame(self.canvas, bg=bg)
@@ -214,31 +215,47 @@ class ScrollableFrame(tk.Frame):
         self.canvas.pack(side="left", fill="both", expand=True)
         self.vsb.pack(side="right", fill="y")
 
-        self.inner.bind("<Configure>", self._on_inner_configure)
-        self.canvas.bind("<Configure>", self._on_canvas_configure)
-        self.canvas.bind("<Enter>", self._bind_wheel)
-        self.canvas.bind("<Leave>", self._unbind_wheel)
-        self.inner.bind("<Enter>", self._bind_wheel)
-        self.inner.bind("<Leave>", self._unbind_wheel)
+        self.inner.bind("<Configure>", self._on_inner_configure, add="+")
+        self.canvas.bind("<Configure>", self._on_canvas_configure, add="+")
+        self.canvas.bind("<Enter>", self._bind_wheel, add="+")
+        self.canvas.bind("<Leave>", self._unbind_wheel, add="+")
+        self.inner.bind("<Enter>", self._bind_wheel, add="+")
+        self.inner.bind("<Leave>", self._unbind_wheel, add="+")
+        self.bind("<Destroy>", self._on_destroy, add="+")
 
     def _on_inner_configure(self, _event: tk.Event) -> None:
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        if self.canvas.winfo_exists():
+            bbox = self.canvas.bbox("all")
+            if bbox:
+                self.canvas.configure(scrollregion=bbox)
 
     def _on_canvas_configure(self, event: tk.Event) -> None:
+        if event.width <= 1 or abs(event.width - self._last_canvas_w) < 2:
+            return
+        self._last_canvas_w = event.width
         self.canvas.itemconfigure(self._win_id, width=event.width)
 
     def _on_mousewheel(self, event: tk.Event) -> None:
+        if not self.canvas.winfo_exists():
+            return
+        w = event.widget
+        if isinstance(w, (ttk.Treeview, tk.Text, tk.Listbox, ttk.Combobox)):
+            return
         if event.delta:
             self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
     def _bind_wheel(self, _event: tk.Event) -> None:
-        self.canvas.bind_all("<MouseWheel>", self._on_mousewheel)
+        if self.canvas.winfo_exists():
+            self.canvas.bind_all("<MouseWheel>", self._on_mousewheel)
 
     def _unbind_wheel(self, _event: tk.Event) -> None:
         try:
             self.canvas.unbind_all("<MouseWheel>")
         except Exception:
             pass
+
+    def _on_destroy(self, _event: tk.Event) -> None:
+        self._unbind_wheel(_event)
 
 
 _NUM_RE = re.compile(r"^-?[\d,]+(?:\.\d+)?")

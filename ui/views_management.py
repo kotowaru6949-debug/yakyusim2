@@ -62,9 +62,20 @@ class ManagementView(tk.Frame):
         self.lbl_pred = tk.Label(t_box, text="", bg=BG_CARD, fg=ACCENT_GREEN, font=(font_family, 9, "bold"), anchor="w", wraplength=460, justify="left")
         self.lbl_pred.pack(fill="x", pady=(2, 6))
 
+        self._last_demand_size = (-1, -1)
+        self._last_f_wrap = -1
+        self._last_t_wrap = -1
+
+        def _on_demand_cfg(e: tk.Event) -> None:
+            sz = (e.width, e.height)
+            if e.width <= 1 or (abs(sz[0] - self._last_demand_size[0]) < 8 and abs(sz[1] - self._last_demand_size[1]) < 8):
+                return
+            self._last_demand_size = sz
+            self._update_price_preview(self.price_var.get())
+
         self.demand_canvas = tk.Canvas(t_box, width=480, height=200, bg=BG_CARD, highlightthickness=0)
         self.demand_canvas.pack(fill="both", expand=True)
-        self.demand_canvas.bind("<Configure>", lambda _e: self._update_price_preview(self.price_var.get()))
+        self.demand_canvas.bind("<Configure>", _on_demand_cfg)
 
         # Top-right: Finance P&L + Sponsor + Owner Goal
         f_box = tk.Frame(body, bg=BG_CARD, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=10)
@@ -81,13 +92,22 @@ class ManagementView(tk.Frame):
         self.lbl_goal.pack(fill="x")
 
         def _sync_f_wrap(event: tk.Event) -> None:
+            if event.width <= 1 or abs(event.width - self._last_f_wrap) < 16:
+                return
+            self._last_f_wrap = event.width
             wl = max(240, event.width - 48)
             self.pnl_text.configure(wraplength=wl)
             self.lbl_sponsor.configure(wraplength=wl)
             self.lbl_goal.configure(wraplength=wl)
 
+        def _sync_t_wrap(event: tk.Event) -> None:
+            if event.width <= 1 or abs(event.width - self._last_t_wrap) < 16:
+                return
+            self._last_t_wrap = event.width
+            self.lbl_pred.configure(wraplength=max(240, event.width - 30))
+
         f_box.bind("<Configure>", _sync_f_wrap)
-        t_box.bind("<Configure>", lambda e: self.lbl_pred.configure(wraplength=max(240, e.width - 30)))
+        t_box.bind("<Configure>", _sync_t_wrap)
 
         # Bottom-left: 6 Facilities Investment
         fac_box = tk.Frame(body, bg=BG_CARD, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=10)

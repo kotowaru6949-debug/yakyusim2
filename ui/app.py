@@ -50,24 +50,31 @@ SPEED_MS = {
 class NewGameDialog(tk.Toplevel):
     """Club selection dialog supporting both real NPB stats data and fictional clubs."""
 
-    def __init__(self, parent: tk.Tk, font_family: str) -> None:
+    def __init__(self, parent: tk.Tk, font_family: str, startup: bool = False) -> None:
         super().__init__(parent)
         self.font_family = font_family
         self.selected_team_id: Optional[str] = None
         self.selected_mode: str = "npb" if has_local_npb_data() else "fictional"
         self.npb_years = get_available_npb_years()
         self.selected_year: int = self.npb_years[0] if self.npb_years else 2026
+        self._last_wrap_w = -1
 
         self.title("新規球団GMキャリア開始 - 球団・データ選択")
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
         w = min(sw - 80, 1180)
         h = min(sh - 100, 780)
-        self.geometry(f"{w}x{h}")
+        x = max(0, (sw - w) // 2)
+        y = max(0, (sh - h) // 2)
+        self.geometry(f"{w}x{h}+{x}+{y}")
         self.minsize(860, 560)
         self.configure(bg=BG_ROOT)
-        self.transient(parent)
-        self.grab_set()
+        if not startup:
+            self.transient(parent)
+            self.grab_set()
+        else:
+            self.lift()
+            self.focus_force()
 
         # Pack bottom footer FIRST so the confirm button is never clipped
         foot = tk.Frame(self, bg=BG_ROOT)
@@ -114,20 +121,29 @@ class NewGameDialog(tk.Toplevel):
         self.scroll = ScrollableFrame(self, bg=BG_ROOT)
         self.scroll.pack(fill="both", expand=True, padx=14, pady=4)
         self._desc_labels: List[tk.Label] = []
-        self.scroll.inner.bind("<Configure>", self._sync_wraps)
+        self._rb_widgets: List[tk.Radiobutton] = []
+        self.scroll.canvas.bind("<Configure>", self._sync_wraps, add="+")
 
         self._rebuild_team_list()
 
     def _sync_wraps(self, event: tk.Event) -> None:
-        wl = max(240, int(event.width / 2) - 70)
+        if event.width <= 1 or abs(event.width - self._last_wrap_w) < 16:
+            return
+        self._last_wrap_w = event.width
+        wl = max(240, int(event.width / 2) - 74)
         for lbl in self._desc_labels:
             if lbl.winfo_exists():
                 lbl.configure(wraplength=wl)
+        for rb in self._rb_widgets:
+            if rb.winfo_exists():
+                rb.configure(wraplength=wl + 20)
 
     def _rebuild_team_list(self) -> None:
         for w in self.scroll.inner.winfo_children():
             w.destroy()
         self._desc_labels.clear()
+        self._rb_widgets.clear()
+        self._last_wrap_w = -1
 
         mode = self.var_mode.get()
         is_npb = (mode == "npb")
@@ -164,9 +180,11 @@ class NewGameDialog(tk.Toplevel):
                 justify="left",
             )
             rb.pack(fill="x")
+            self._rb_widgets.append(rb)
             dlbl = tk.Label(card, text=preset["description"], bg=BG_CARD, fg=TEXT_MUTED, font=(self.font_family, 8), wraplength=440, justify="left", anchor="w")
             dlbl.pack(fill="x", padx=(20, 0), pady=(2, 0))
             self._desc_labels.append(dlbl)
+        self.scroll.canvas.yview_moveto(0.0)
 
     def _confirm(self) -> None:
         self.selected_mode = self.var_mode.get()
@@ -231,38 +249,49 @@ class BallparkGMApp:
         sh = self.root.winfo_screenheight()
         self.root.geometry(f"{min(sw - 60, 1600)}x{min(sh - 90, 960)}")
         self.root.minsize(1100, 680)
-        if not skip_dialog:
-            try:
-                self.root.state("zoomed")
-            except Exception:
-                pass
 
         self.rng = random.Random()
         self.auto_running = False
         self._after_id: Optional[str] = None
         self.current_view_key = "dashboard"
+        self.aborted = False
 
         if state is not None:
             self.state = state
         elif skip_dialog:
             self.state = create_new_league(player_team_id="C6", start_year=2027)
         else:
-            self.state = self._startup_pick_state()
+            # Hide empty root window until club selection finishes to prevent flashing
+            self.root.withdraw()
+            picked = self._startup_pick_state()
+            if picked is None:
+                self.aborted = True
+                self.root.destroy()
+                return
+            self.state = picked
 
         self._build_layout()
         self.refresh_all()
+
+        if not skip_dialog:
+            self.root.deiconify()
+            try:
+                self.root.state("zoomed")
+            except Exception:
+                pass
 
         # Keyboard shortcuts: Space = toggle auto / step card
         self.root.bind("<space>", self._on_space_key)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
-    def _startup_pick_state(self) -> LeagueState:
-        dlg = NewGameDialog(self.root, self.font_family)
+    def _startup_pick_state(self) -> Optional[LeagueState]:
+        dlg = NewGameDialog(self.root, self.font_family, startup=True)
         self.root.wait_window(dlg)
+        if not dlg.selected_team_id:
+            return None
         if dlg.selected_mode == "npb":
-            return create_npb_league(player_team_id=dlg.selected_team_id or "NPB_T", year=dlg.selected_year)
-        tid = dlg.selected_team_id or "C6"
-        return create_new_league(player_team_id=tid, start_year=2027)
+            return create_npb_league(player_team_id=dlg.selected_team_id, year=dlg.selected_year)
+        return create_new_league(player_team_id=dlg.selected_team_id, start_year=2027)
 
     def _build_layout(self) -> None:
         # Two-row responsive top control header to prevent horizontal clipping
@@ -595,5 +624,6 @@ class BallparkGMApp:
 def run_app() -> None:
     enable_high_dpi()
     root = tk.Tk()
-    BallparkGMApp(root)
-    root.mainloop()
+    app = BallparkGMApp(root)
+    if not getattr(app, "aborted", False):
+        root.mainloop()
